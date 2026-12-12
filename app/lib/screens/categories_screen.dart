@@ -120,6 +120,8 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
   /// Elegir categoría a mano: primero las sugeridas, después todas.
   Future<void> _assign(Map<String, dynamic> u) async {
     final suggested = _suggestionsOf(u).map((s) => s['category_id'] as int).toSet();
+    final sorted = [..._categories!]
+      ..sort((a, b) => _sortKey(a['name'] as String).compareTo(_sortKey(b['name'] as String)));
     final id = await showDialog<int>(
       context: context,
       builder: (ctx) => SimpleDialog(
@@ -136,7 +138,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
               ]),
             ),
           if (suggested.isNotEmpty) const Divider(),
-          for (final c in _categories!)
+          for (final c in sorted)
             if (!suggested.contains(c['id']))
               SimpleDialogOption(
                 onPressed: () => Navigator.pop(ctx, c['id'] as int),
@@ -147,6 +149,19 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
     );
     if (id == null) return;
     await _addConcept(u, id);
+  }
+
+  /// Clave para ordenar alfabéticamente sin distinguir mayúsculas ni tildes.
+  static String _sortKey(String s) {
+    const from = 'áàäâéèëêíìïîóòöôúùüûñç';
+    const to = 'aaaaeeeeiiiioooouuuunc';
+    final lower = s.toLowerCase();
+    final buf = StringBuffer();
+    for (final ch in lower.split('')) {
+      final i = from.indexOf(ch);
+      buf.write(i >= 0 ? to[i] : ch);
+    }
+    return buf.toString();
   }
 
   Future<void> _addConcept(Map<String, dynamic> u, int categoryId) async {
