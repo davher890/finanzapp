@@ -40,6 +40,7 @@ Al importar la pestaña Metadata, NOMINA se crea como *ingreso*, BIZUM y TRANSFE
 1. En el **SQL Editor** del proyecto ejecuta [`api/sql/001_finanzapp.sql`](api/sql/001_finanzapp.sql). Crea el esquema `finanzapp`, las tablas, la vista `months` y las políticas RLS (cada usuario solo ve sus datos).
    Si la base de datos se creó con una versión anterior de ese fichero, ejecuta también [`api/sql/002_transactions_unique.sql`](api/sql/002_transactions_unique.sql): borra cargos repetidos y añade la restricción de unicidad.
    Para que las sugerencias de categoría tengan en cuenta lo que han asignado otros usuarios, ejecuta [`api/sql/003_suggest_from_others.sql`](api/sql/003_suggest_from_others.sql) (sin ella, las sugerencias funcionan solo con tus datos).
+   Ejecuta [`api/sql/004_transaction_category_override.sql`](api/sql/004_transaction_category_override.sql) para poder cambiar la categoría de un cargo concreto desde la búsqueda (añade `transactions.category_override_id`). **Es obligatoria**: la API lee esa columna.
 2. En **Project Settings → API → Exposed schemas** (Data API) añade `finanzapp`.
 3. En **Authentication → Providers** deja activo *Email*. Si "Confirm email" está activado, tras registrarse hay que confirmar el correo antes de entrar.
 4. En **Authentication → URL Configuration** (necesario para "¿Has olvidado tu contraseña?"):

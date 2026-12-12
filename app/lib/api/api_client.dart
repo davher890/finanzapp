@@ -138,6 +138,9 @@ class ApiClient extends ChangeNotifier {
 
   Future<dynamic> createTransaction(Map<String, dynamic> data) => post('/transactions', data);
   Future<void> deleteTransaction(int id) => _request('DELETE', '/transactions/$id');
+  /// Categoría manual de un cargo; null vuelve a clasificarlo por sus conceptos.
+  Future<dynamic> setTransactionCategory(int id, int? categoryId) =>
+      _request('PUT', '/transactions/$id/category', body: {'category_id': categoryId});
   Future<dynamic> uploadTransactions(Uint8List bytes, String filename, {bool dryRun = false}) =>
       upload('/transactions/upload${dryRun ? '?dry_run=1' : ''}', bytes, filename);
 

@@ -16,6 +16,8 @@ export interface Transaction {
   amount: number;
   balance: number | null;
   source?: string;
+  /** Categoría elegida a mano para este cargo: manda sobre los conceptos. */
+  category_override_id?: number | null;
 }
 
 export interface CategorizedTransaction extends Transaction {
@@ -91,8 +93,10 @@ export function buildCategorizer(categories: Category[]) {
 
 export function categorize(transactions: Transaction[], categories: Category[]): CategorizedTransaction[] {
   const find = buildCategorizer(categories);
+  const byId = new Map(categories.map((c) => [c.id, c]));
   return transactions.map((t) => {
-    const c = find(t.movement);
+    const manual = t.category_override_id != null ? byId.get(t.category_override_id) : undefined;
+    const c = manual ?? find(t.movement);
     return { ...t, category_id: c?.id ?? null, category: c?.name ?? null };
   });
 }

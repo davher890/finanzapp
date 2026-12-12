@@ -76,6 +76,38 @@ transactionsRouter.patch('/:id', async (req, res) => {
   res.json(updated);
 });
 
+/**
+ * Cambia la categoría de un cargo concreto (sin tocar los conceptos).
+ * category_id = null quita la categoría manual y el cargo vuelve a clasificarse por sus conceptos.
+ */
+transactionsRouter.put('/:id/category', async (req, res) => {
+  const { category_id } = z.object({ category_id: id.nullable() }).parse(req.body);
+  const client = sb(req);
+  const categories = await loadCategories(client);
+  if (category_id != null && !categories.some((c) => c.id === category_id)) {
+    throw new HttpError(404, 'Categoría no encontrada');
+  }
+  const updated = check(
+    await client
+      .from('transactions')
+      .update({ category_override_id: category_id })
+      .eq('id', id.parse(req.params.id))
+      .select(TX_COLUMNS)
+      .maybeSingle(),
+  ) as any;
+  if (!updated) throw new HttpError(404, 'Cargo no encontrado');
+  const [categorized] = categorize(
+    [{
+      ...updated,
+      amount: Number(updated.amount),
+      balance: updated.balance == null ? null : Number(updated.balance),
+      category_override_id: updated.category_override_id == null ? null : Number(updated.category_override_id),
+    }],
+    categories,
+  );
+  res.json(categorized);
+});
+
 transactionsRouter.delete('/:id', async (req, res) => {
   check(await sb(req).from('transactions').delete().eq('id', id.parse(req.params.id)));
   res.status(204).end();

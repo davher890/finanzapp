@@ -40,6 +40,25 @@ test('la primera categoría con coincidencia gana', () => {
   assert.equal(t.category, 'A');
 });
 
+test('la categoría elegida a mano manda sobre los conceptos', () => {
+  const cats: Category[] = [
+    { id: 1, name: 'A', kind: 'gasto', position: 0, concepts: [{ id: 1, pattern: 'XYZ' }] },
+    { id: 2, name: 'B', kind: 'gasto', position: 1, concepts: [] },
+  ];
+  const base = { date: '2025-01-01', movement: 'xyz', details: null, amount: -1, balance: null };
+  const [manual, auto, missing] = categorize(
+    [
+      { id: 1, ...base, category_override_id: 2 },
+      { id: 2, ...base, category_override_id: null },
+      { id: 3, ...base, category_override_id: 99 },
+    ],
+    cats,
+  );
+  assert.equal(manual.category, 'B');
+  assert.equal(auto.category, 'A');
+  assert.equal(missing.category, 'A');
+});
+
 /**
  * Comprobación contra el Excel real: FINANZAPP_TEST_XLSX=/ruta/Gastos.xlsx npm test
  * Reproduce la pestaña "Agregado" y la compara con los valores que calculó Excel.

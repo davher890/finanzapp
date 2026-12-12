@@ -49,3 +49,15 @@ void showInfo(BuildContext context, String msg) {
 }
 
 const kindLabels = {'gasto': 'Gasto', 'ingreso': 'Ingreso', 'mixto': 'Mixto (− gasto / + ingreso)'};
+
+/// Clave para ordenar alfabéticamente sin distinguir mayúsculas ni tildes.
+String alphaKey(String s) {
+  const from = 'áàäâéèëêíìïîóòöôúùüûñç';
+  const to = 'aaaaeeeeiiiioooouuuunc';
+  final buf = StringBuffer();
+  for (final ch in s.toLowerCase().split('')) {
+    final i = from.indexOf(ch);
+    buf.write(i >= 0 ? to[i] : ch);
+  }
+  return buf.toString();
+}

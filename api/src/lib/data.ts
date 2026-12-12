@@ -4,7 +4,7 @@ import { categorize, type Category, type Transaction } from './categorize.js';
 
 type Sb = SupabaseClient<any, any, any>;
 
-export const TX_COLUMNS = 'id, date, movement, details, amount, balance, source';
+export const TX_COLUMNS = 'id, date, movement, details, amount, balance, source, category_override_id';
 
 export async function loadCategories(sb: Sb): Promise<Category[]> {
   const categories = check(
@@ -33,6 +33,7 @@ export async function loadTransactions(sb: Sb, range: { from?: string; to?: stri
     ...r,
     amount: Number(r.amount),
     balance: r.balance == null ? null : Number(r.balance),
+    category_override_id: r.category_override_id == null ? null : Number(r.category_override_id),
   }));
 }
 
