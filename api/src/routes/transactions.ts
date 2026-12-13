@@ -2,9 +2,9 @@ import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
 import { requireAuth, sb } from '../lib/auth.js';
-import { accountId, requireAccount } from '../lib/account.js';
+import { accountId, accountKind, requireAccount } from '../lib/account.js';
 import { check, HttpError } from '../lib/supabase.js';
-import { loadCategories, loadCategorized, loadTransactions, TX_COLUMNS } from '../lib/data.js';
+import { loadCategories, loadCategorized, loadTransactions, rowToTransaction, toStoredAmount, TX_COLUMNS } from '../lib/data.js';
 import { categorize } from '../lib/categorize.js';
 import { parseTransactionsWorkbook } from '../lib/excel.js';
 import { normalizeCharge, splitNewCharges, type ChargeKeyFields } from '../lib/dedupe.js';
@@ -50,8 +50,10 @@ async function findCharge(client: SupabaseClient<any, any, any>, account: number
   return (check(await q.limit(1), 500) ?? [])[0] as { id: number } | undefined;
 }
 
+/** Los importes de la API llevan signo real (− gasto, + ingreso); en una tarjeta se guardan cambiados de signo. */
 transactionsRouter.post('/', async (req, res) => {
-  const body = normalizeCharge(transactionInput.parse(req.body));
+  const input = transactionInput.parse(req.body);
+  const body = normalizeCharge({ ...input, amount: toStoredAmount(input.amount, accountKind(req)) });
   const client = sb(req);
   const account = accountId(req);
   if (await findCharge(client, account, body)) throw new HttpError(409, DUPLICATE_MESSAGE);
@@ -62,15 +64,13 @@ transactionsRouter.post('/', async (req, res) => {
     .single();
   if (isUniqueViolation(insert.error)) throw new HttpError(409, DUPLICATE_MESSAGE);
   const created = check(insert) as any;
-  const [categorized] = categorize(
-    [{ ...created, amount: Number(created.amount), balance: created.balance == null ? null : Number(created.balance) }],
-    await loadCategories(client),
-  );
+  const [categorized] = categorize([rowToTransaction(created)], await loadCategories(client));
   res.status(201).json(categorized);
 });
 
 transactionsRouter.patch('/:id', async (req, res) => {
   const body = transactionInput.partial().parse(req.body);
+  if (body.amount != null) body.amount = toStoredAmount(body.amount, accountKind(req));
   const result = await sb(req)
     .from('transactions')
     .update(body)
@@ -79,9 +79,9 @@ transactionsRouter.patch('/:id', async (req, res) => {
     .select(TX_COLUMNS)
     .maybeSingle();
   if (isUniqueViolation(result.error)) throw new HttpError(409, DUPLICATE_MESSAGE);
-  const updated = check(result);
+  const updated = check(result) as any;
   if (!updated) throw new HttpError(404, 'Cargo no encontrado');
-  res.json(updated);
+  res.json(rowToTransaction(updated));
 });
 
 /**
@@ -105,15 +105,7 @@ transactionsRouter.put('/:id/category', async (req, res) => {
       .maybeSingle(),
   ) as any;
   if (!updated) throw new HttpError(404, 'Cargo no encontrado');
-  const [categorized] = categorize(
-    [{
-      ...updated,
-      amount: Number(updated.amount),
-      balance: updated.balance == null ? null : Number(updated.balance),
-      category_override_id: updated.category_override_id == null ? null : Number(updated.category_override_id),
-    }],
-    categories,
-  );
+  const [categorized] = categorize([rowToTransaction(updated)], categories);
   res.json(categorized);
 });
 
@@ -169,7 +161,8 @@ transactionsRouter.post('/upload', upload.single('file'), async (req, res) => {
   let stored: Charge[] = [];
   if (parsed.rows.length) {
     const dates = parsed.rows.map((r) => r.date).sort();
-    stored = await loadTransactions(client, { from: dates[0], to: dates[dates.length - 1], accountId: accountId(req) });
+    // Se compara con lo guardado tal cual: el Excel trae el mismo signo que la base de datos.
+    stored = await loadTransactions(client, { from: dates[0], to: dates[dates.length - 1], accountId: accountId(req), raw: true });
   }
   const split = splitNewCharges(parsed.rows, stored);
 

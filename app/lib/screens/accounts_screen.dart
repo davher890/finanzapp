@@ -204,7 +204,10 @@ class _AccountDialogState extends State<_AccountDialog> {
             decoration: InputDecoration(
               labelText: 'Nombre',
               hintText: _kind == 'tarjeta' ? 'p. ej. Visa del banco' : 'p. ej. Cuenta nómina',
-              helperText: 'No hace falta el número de cuenta ni de tarjeta.',
+              helperText: _kind == 'tarjeta'
+                  ? 'Sin número. En el Excel de una tarjeta los cargos positivos son gastos.'
+                  : 'No hace falta el número de cuenta ni de tarjeta.',
+              helperMaxLines: 2,
             ),
             onChanged: (_) => setState(() {}),
             onSubmitted: (_) => _submit(),

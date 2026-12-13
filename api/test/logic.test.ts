@@ -5,6 +5,7 @@ import ExcelJS from 'exceljs';
 import { parseAmount, parseDate, parseCategoriesWorkbook, parseTransactionsWorkbook } from '../src/lib/excel.js';
 import { categorize, patternToRegex, type Category } from '../src/lib/categorize.js';
 import { buildMonthSummary } from '../src/lib/summary.js';
+import { rowToTransaction, toStoredAmount } from '../src/lib/data.js';
 
 test('parseDate', () => {
   assert.equal(parseDate('1/01/2025'), '2025-01-01');
@@ -123,4 +124,19 @@ test('reproduce la pestaña Agregado del Excel', { skip: !xlsx && 'define FINANZ
     checkedMonths++;
   });
   assert.ok(checkedMonths >= 12, `solo se comprobaron ${checkedMonths} meses`);
+});
+
+test('en una tarjeta los importes positivos del banco son gastos', () => {
+  const row = { id: 1, date: '2025-01-01', movement: 'AMAZON', details: null, balance: null };
+  // Tal como viene del extracto: cargo positivo, devolución negativa.
+  assert.equal(rowToTransaction({ ...row, amount: '25.50', account: { kind: 'tarjeta' } }).amount, -25.5);
+  assert.equal(rowToTransaction({ ...row, amount: -10, account: { kind: 'tarjeta' } }).amount, 10);
+  assert.equal(rowToTransaction({ ...row, amount: -25.5, account: [{ kind: 'tarjeta' }] }).amount, 25.5);
+  // En una cuenta el signo del banco ya es el real.
+  assert.equal(rowToTransaction({ ...row, amount: -25.5, account: { kind: 'cuenta' } }).amount, -25.5);
+  // raw: tal cual está guardado (para detectar duplicados al subir un Excel).
+  assert.equal(rowToTransaction({ ...row, amount: 25.5, account: { kind: 'tarjeta' } }, { raw: true }).amount, 25.5);
+  // Un gasto apuntado a mano (−) se guarda en la tarjeta como lo traería el banco (+).
+  assert.equal(toStoredAmount(-25.5, 'tarjeta'), 25.5);
+  assert.equal(toStoredAmount(-25.5, 'cuenta'), -25.5);
 });

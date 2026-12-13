@@ -4,7 +4,44 @@ import { categorize, type Category, type Transaction } from './categorize.js';
 
 type Sb = SupabaseClient<any, any, any>;
 
-export const TX_COLUMNS = 'id, date, movement, details, amount, balance, source, category_override_id';
+/** Columnas de un cargo, con el tipo de su cuenta (para el signo del importe). */
+export const TX_COLUMNS = 'id, date, movement, details, amount, balance, source, category_override_id, account:accounts(kind)';
+
+export type AccountKind = 'cuenta' | 'tarjeta';
+
+/**
+ * Signo con el que se guardan los importes respecto al signo real (− gasto, + ingreso).
+ * Se guarda lo que trae el banco: en los extractos de tarjeta los cargos son positivos y las
+ * devoluciones negativas, así que en una tarjeta el importe real es el guardado cambiado de signo.
+ */
+export const storedSign = (kind: AccountKind | null | undefined) => (kind === 'tarjeta' ? -1 : 1);
+
+/** Pasa un importe con signo real (− gasto) al convenio con que se guarda en una cuenta de ese tipo, y viceversa. */
+export const toStoredAmount = (amount: number, kind: AccountKind | null | undefined) => amount * storedSign(kind);
+export const fromStoredAmount = toStoredAmount;
+
+type TxRow = Omit<Transaction, 'amount' | 'balance'> & {
+  amount: number | string;
+  balance: number | string | null;
+  // Relación muchos-a-uno: PostgREST devuelve un objeto (el tipo genérico de supabase-js dice array).
+  account?: { kind: AccountKind } | { kind: AccountKind }[] | null;
+};
+
+/**
+ * Fila de la base de datos → cargo. Con raw, el importe se deja como está guardado (para comparar
+ * con los Excel al detectar duplicados); si no, con su signo real (− gasto, + ingreso).
+ */
+export function rowToTransaction(r: TxRow, { raw = false } = {}): Transaction {
+  const { account, ...rest } = r;
+  const kind = Array.isArray(account) ? account[0]?.kind : account?.kind;
+  const amount = Number(r.amount);
+  return {
+    ...rest,
+    amount: raw ? amount : fromStoredAmount(amount, kind),
+    balance: r.balance == null ? null : Number(r.balance),
+    category_override_id: r.category_override_id == null ? null : Number(r.category_override_id),
+  };
+}
 
 export async function loadCategories(sb: Sb): Promise<Category[]> {
   const categories = check(
@@ -27,22 +64,19 @@ export interface TxFilter {
   from?: string;
   to?: string;
   accountId?: number;
+  /** Importes tal como están guardados (sin pasar a signo real). */
+  raw?: boolean;
 }
 
 export async function loadTransactions(sb: Sb, range: TxFilter = {}): Promise<Transaction[]> {
-  const rows = await fetchAll<Transaction>((from, to) => {
+  const rows = await fetchAll<TxRow>((from, to) => {
     let q = sb.from('transactions').select(TX_COLUMNS);
     if (range.from) q = q.gte('date', range.from);
     if (range.to) q = q.lte('date', range.to);
     if (range.accountId != null) q = q.eq('account_id', range.accountId);
     return q.order('date').order('id').range(from, to);
   });
-  return rows.map((r) => ({
-    ...r,
-    amount: Number(r.amount),
-    balance: r.balance == null ? null : Number(r.balance),
-    category_override_id: r.category_override_id == null ? null : Number(r.category_override_id),
-  }));
+  return rows.map((r) => rowToTransaction(r, { raw: range.raw }));
 }
 
 export async function loadCategorized(sb: Sb, range: TxFilter = {}) {

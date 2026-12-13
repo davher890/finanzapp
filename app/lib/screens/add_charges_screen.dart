@@ -2,6 +2,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../api/account_state.dart';
 import '../api/api_client.dart';
 import '../util/format.dart';
 import '../widgets/page.dart';
@@ -298,11 +299,12 @@ class _ExcelUploadState extends State<_ExcelUpload> {
               children: [
                 Text('Formato del Excel', style: theme.textTheme.titleMedium),
                 const SizedBox(height: 8),
-                const Text(
+                Text(
                   'Un .xlsx o .xls con las columnas Fecha · Movimiento · Más datos · Importe · Saldo, '
                   'como la pestaña "Total gastos" o el extracto que descargas del banco (puede tener filas '
-                  'de título encima y columnas de más, como "Fecha valor"). Los gastos en negativo y los '
-                  'ingresos en positivo. Las fechas pueden ser dd/mm/aaaa o fechas de Excel.',
+                  'de título encima y columnas de más, como "Fecha valor"). '
+                  '${AccountState.instance.selected?['kind'] == 'tarjeta' ? 'Es una tarjeta: los cargos en positivo (como vienen en el extracto de la tarjeta) cuentan como gastos y los negativos, como devoluciones.' : 'Los gastos en negativo y los ingresos en positivo.'} '
+                  'Las fechas pueden ser dd/mm/aaaa o fechas de Excel.',
                 ),
                 const SizedBox(height: 8),
                 Text(
