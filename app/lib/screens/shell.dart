@@ -7,6 +7,7 @@ import '../widgets/page.dart';
 import 'accounts_screen.dart';
 import 'add_charges_screen.dart';
 import 'categories_screen.dart';
+import 'duplicates_screen.dart';
 import 'home_screen.dart';
 import 'months_screen.dart';
 import 'profile_screen.dart';
@@ -25,6 +26,7 @@ const _sections = [
   _Section('Categorías', Icons.category_outlined, Icons.category),
   _Section('Meses', Icons.calendar_month_outlined, Icons.calendar_month),
   _Section('Búsqueda', Icons.manage_search_outlined, Icons.manage_search),
+  _Section('Duplicados', Icons.content_copy_outlined, Icons.content_copy),
   _Section('Cuentas y tarjetas', Icons.account_balance_wallet_outlined, Icons.account_balance_wallet),
   _Section('Perfil', Icons.person_outline, Icons.person),
 ];
@@ -37,10 +39,11 @@ class Shell extends StatefulWidget {
   State<Shell> createState() => _ShellState();
 }
 
-const _accountsIndex = 5;
+const _duplicatesIndex = 5;
+const _accountsIndex = 6;
 
 /// Secciones que trabajan sobre la cuenta o tarjeta seleccionada.
-const _needsAccount = {1, 3, 4};
+const _needsAccount = {1, 3, 4, _duplicatesIndex};
 
 class _ShellState extends State<Shell> {
   final _accounts = AccountState.instance;
@@ -77,6 +80,7 @@ class _ShellState extends State<Shell> {
       2 => const CategoriesScreen(),
       3 => const MonthsScreen(),
       4 => const SearchScreen(),
+      _duplicatesIndex => const DuplicatesScreen(),
       _accountsIndex => const AccountsScreen(),
       _ => const ProfileScreen(),
     };

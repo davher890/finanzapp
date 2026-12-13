@@ -106,6 +106,7 @@ FINANZAPP_TEST_XLSX=/ruta/Gastos.xlsx npm test        # además reproduce la pes
 | GET | `/reports/months` | Meses con datos agrupados por año |
 | GET | `/reports/summary/:month` | Resumen tipo Agregado |
 | GET | `/reports/search?q=REGEX[&details=1]` | Búsqueda por expresión regular + total por mes |
+| GET | `/reports/duplicates[?days=N]` | Posibles duplicados: grupos de cargos con el mismo importe y signo, a como mucho N días uno de otro (sin `days`, cualquier fecha) |
 
 Todas salvo `/auth/*` requieren `Authorization: Bearer <access_token>`. Las de `/transactions` y `/reports` requieren además `X-Account-Id: <id de la cuenta o tarjeta>`.
 
@@ -120,7 +121,7 @@ flutter run -d chrome --dart-define=API_URL=http://localhost:3000
 
 En el emulador de Android usa `API_URL=http://10.0.2.2:3000`. Sin `API_URL`, la web llama a `/api` en su propio dominio (como en el Worker) y el móvil a `http://localhost:3000`.
 
-Pantallas: login/registro (con "¿Has olvidado tu contraseña?"), nueva contraseña (al abrir el enlace del email), perfil (datos de la cuenta y cambio de contraseña), cuentas y tarjetas (con el selector arriba a la derecha), inicio (qué es FinanzApp), añadir cargos (manual o Excel), categorías (crear, conceptos, importar Metadata, asignar los "sin categoría"), meses (resumen tipo Agregado) y búsqueda por expresión regular.
+Pantallas: login/registro (con "¿Has olvidado tu contraseña?"), nueva contraseña (al abrir el enlace del email), perfil (datos de la cuenta y cambio de contraseña), cuentas y tarjetas (con el selector arriba a la derecha), inicio (qué es FinanzApp), añadir cargos (manual o Excel), categorías (crear, conceptos, importar Metadata, asignar los "sin categoría"), meses (resumen tipo Agregado), búsqueda por expresión regular y posibles duplicados (mismo importe y signo).
 
 ### APK de Android e instalación en el móvil
 

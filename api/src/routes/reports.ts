@@ -5,6 +5,7 @@ import { accountId, requireAccount } from '../lib/account.js';
 import { check, HttpError } from '../lib/supabase.js';
 import { loadCategorized } from '../lib/data.js';
 import { buildMonthSummary, monthOf } from '../lib/summary.js';
+import { findDuplicates } from '../lib/duplicates.js';
 
 export const reportsRouter = Router();
 reportsRouter.use(requireAuth, requireAccount);
@@ -101,6 +102,23 @@ reportsRouter.get('/search', async (req, res) => {
     by_year: years,
     by_month: months,
     transactions: matches.sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id),
+  });
+});
+
+/**
+ * Cargos sospechosos de estar duplicados en la cuenta: mismo importe y mismo signo.
+ * ?days=N agrupa solo los que están a como mucho N días uno de otro (0 = el mismo día);
+ * sin days, todos los cargos con el mismo importe.
+ */
+reportsRouter.get('/duplicates', async (req, res) => {
+  const { days } = z.object({ days: z.coerce.number().int().min(0).max(366).optional() }).parse(req.query);
+  const { transactions } = await loadCategorized(sb(req), { accountId: accountId(req) });
+  const groups = findDuplicates(transactions, days);
+  res.json({
+    days: days ?? null,
+    groups: groups.length,
+    transactions: groups.reduce((n, g) => n + g.count, 0),
+    items: groups,
   });
 });
 

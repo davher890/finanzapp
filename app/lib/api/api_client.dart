@@ -168,6 +168,9 @@ class ApiClient extends ChangeNotifier {
   Future<List<dynamic>> months() async => await get('/reports/months') as List<dynamic>;
   Future<Map<String, dynamic>> summary(String month) async =>
       await get('/reports/summary/$month') as Map<String, dynamic>;
+  /// Cargos con el mismo importe y signo; [days] = a como mucho N días uno de otro (null = cualquier fecha).
+  Future<Map<String, dynamic>> duplicates({int? days}) async =>
+      await get('/reports/duplicates', query: {if (days != null) 'days': '$days'}) as Map<String, dynamic>;
   Future<Map<String, dynamic>> search(String query, {bool details = false}) async =>
       await get('/reports/search', query: {'q': query, if (details) 'details': '1'}) as Map<String, dynamic>;
 

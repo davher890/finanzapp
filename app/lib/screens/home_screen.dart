@@ -36,6 +36,12 @@ class HomeScreen extends StatelessWidget {
       ),
       (
         5,
+        Icons.content_copy,
+        'Duplicados',
+        'Cargos con el mismo importe y signo cerca en el tiempo, por si se han apuntado dos veces.'
+      ),
+      (
+        6,
         Icons.account_balance_wallet,
         'Cuentas y tarjetas',
         'Crea tus cuentas y tarjetas y elige arriba a la derecha sobre cuál apuntas y consultas los cargos.'
