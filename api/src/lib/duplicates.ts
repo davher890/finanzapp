@@ -15,18 +15,32 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const dayDiff = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / DAY_MS);
 const cents = (n: number) => Math.round(n * 100);
 
+export interface DuplicateOptions {
+  /**
+   * Exigir también el mismo saldo (en cuentas: dos cargos con saldo distinto no son el mismo cargo).
+   * Un saldo vacío solo coincide con otro vacío. En tarjetas no se usa: sus extractos no traen saldo.
+   */
+  sameBalance?: boolean;
+}
+
 /**
- * Cargos sospechosos de estar duplicados: mismo importe exacto y mismo signo.
+ * Cargos sospechosos de estar duplicados: mismo importe exacto y mismo signo (y mismo saldo, con sameBalance).
  * Con maxDays, dentro de cada importe solo se agrupan los cargos que están a como mucho maxDays días
  * del anterior (0 = el mismo día), para no marcar como duplicados los pagos que se repiten cada mes
  * (suscripciones, recibos). Sin maxDays, todos los cargos con ese importe forman un grupo.
  * Grupos del más reciente al más antiguo.
  */
-export function findDuplicates(transactions: CategorizedTransaction[], maxDays?: number | null): DuplicateGroup[] {
-  const byAmount = new Map<number, CategorizedTransaction[]>();
+export function findDuplicates(
+  transactions: CategorizedTransaction[],
+  maxDays?: number | null,
+  { sameBalance = false }: DuplicateOptions = {},
+): DuplicateGroup[] {
+  const byAmount = new Map<string, CategorizedTransaction[]>();
   for (const t of transactions) {
-    const key = cents(t.amount);
-    if (key === 0) continue;
+    if (cents(t.amount) === 0) continue;
+    const key = sameBalance
+      ? `${cents(t.amount)}|${t.balance == null ? '-' : cents(t.balance)}`
+      : String(cents(t.amount));
     if (!byAmount.has(key)) byAmount.set(key, []);
     byAmount.get(key)!.push(t);
   }

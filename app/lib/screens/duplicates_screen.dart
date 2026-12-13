@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../api/account_state.dart';
 import '../api/api_client.dart';
 import '../util/format.dart';
 import '../widgets/page.dart';
@@ -85,8 +86,11 @@ class _DuplicatesScreenState extends State<DuplicatesScreen> {
     final d = _data;
     return PageBody(
       title: 'Posibles duplicados',
-      subtitle: 'Cargos de ${selectedAccountLabel()} con el mismo importe y el mismo signo. '
-          'Revisa cada grupo y elimina los que sobren.',
+      subtitle: AccountState.instance.selected?['kind'] == 'tarjeta'
+          ? 'Cargos de ${selectedAccountLabel()} con el mismo importe y el mismo signo. '
+              'Revisa cada grupo y elimina los que sobren.'
+          : 'Cargos de ${selectedAccountLabel()} con el mismo importe, el mismo signo y el mismo saldo '
+              '(con saldo distinto no son el mismo cargo). Revisa cada grupo y elimina los que sobren.',
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
           Text('Fechas:', style: Theme.of(context).textTheme.bodyMedium),
@@ -164,6 +168,7 @@ class _GroupCard extends StatelessWidget {
               dateLabel(t['date'] as String),
               t['category'] ?? 'OTROS',
               if (t['details'] != null) t['details'],
+              if (t['balance'] != null) 'saldo ${money(toDouble(t['balance']))}',
             ].join(' · ')),
             trailing: IconButton(
               tooltip: 'Eliminar cargo',

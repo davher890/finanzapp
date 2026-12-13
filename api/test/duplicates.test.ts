@@ -54,3 +54,18 @@ test('grupos del más reciente al más antiguo', () => {
   ]);
   assert.deepEqual(groups.map((g) => g.amount), [-7, -5]);
 });
+
+test('en cuentas, con saldo distinto no son duplicados', () => {
+  const rows = [
+    { ...tx('2025-04-01', -20), balance: 500 },
+    { ...tx('2025-04-02', -20), balance: 480 }, // saldo distinto: otro cargo
+    { ...tx('2025-04-02', -20), balance: 500 }, // mismo importe y saldo: sospechoso con el primero
+    { ...tx('2025-04-03', -20), balance: null },
+  ];
+  // Sin exigir saldo (tarjetas): los cuatro.
+  assert.equal(findDuplicates(rows, 3)[0].count, 4);
+  // Exigiendo saldo (cuentas): solo los dos con saldo 500; el vacío solo coincide con otro vacío.
+  const groups = findDuplicates(rows, 3, { sameBalance: true });
+  assert.equal(groups.length, 1);
+  assert.deepEqual(groups[0].transactions.map((t) => t.balance), [500, 500]);
+});

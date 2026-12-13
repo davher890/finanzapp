@@ -111,7 +111,7 @@ FINANZAPP_TEST_XLSX=/ruta/Gastos.xlsx npm test        # además reproduce la pes
 | GET | `/reports/months` | Meses con datos agrupados por año |
 | GET | `/reports/summary/:month` | Resumen tipo Agregado |
 | GET | `/reports/search?q=REGEX[&details=1]` | Búsqueda por expresión regular + total por mes |
-| GET | `/reports/duplicates[?days=N]` | Posibles duplicados: grupos de cargos con el mismo importe y signo, a como mucho N días uno de otro (sin `days`, cualquier fecha) |
+| GET | `/reports/duplicates[?days=N]` | Posibles duplicados: grupos de cargos con el mismo importe y signo (en cuentas, también el mismo saldo), a como mucho N días uno de otro (sin `days`, cualquier fecha) |
 
 Todas salvo `/auth/*` requieren `Authorization: Bearer <access_token>`. Las de `/transactions` y `/reports` requieren además `X-Account-Id: <id de la cuenta o tarjeta>`.
 

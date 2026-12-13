@@ -106,16 +106,19 @@ reportsRouter.get('/search', async (req, res) => {
 });
 
 /**
- * Cargos sospechosos de estar duplicados en la cuenta: mismo importe y mismo signo.
+ * Cargos sospechosos de estar duplicados en la cuenta o tarjeta: mismo importe y mismo signo; en las
+ * cuentas, además, el mismo saldo (con saldo distinto no son el mismo cargo).
  * ?days=N agrupa solo los que están a como mucho N días uno de otro (0 = el mismo día);
- * sin days, todos los cargos con el mismo importe.
+ * sin days, cualquier fecha.
  */
 reportsRouter.get('/duplicates', async (req, res) => {
   const { days } = z.object({ days: z.coerce.number().int().min(0).max(366).optional() }).parse(req.query);
   const { transactions } = await loadCategorized(sb(req), { accountId: accountId(req), kind: accountKind(req) });
-  const groups = findDuplicates(transactions, days);
+  // En cuentas, dos cargos con saldo distinto no son el mismo cargo; en tarjetas no hay saldo.
+  const groups = findDuplicates(transactions, days, { sameBalance: accountKind(req) === 'cuenta' });
   res.json({
     days: days ?? null,
+    same_balance: accountKind(req) === 'cuenta',
     groups: groups.length,
     transactions: groups.reduce((n, g) => n + g.count, 0),
     items: groups,
