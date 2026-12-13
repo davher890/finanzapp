@@ -1,5 +1,6 @@
 /**
- * Un cargo es único por (usuario, fecha, movimiento, más datos, importe, saldo).
+ * Un cargo es único por (usuario, cuenta, fecha, importe, saldo). El movimiento y "más datos" no cuentan:
+ * el mismo cargo puede traer textos distintos según el fichero del que venga (sql/007).
  * La base de datos lo garantiza con la restricción `transactions_unique_charge`;
  * aquí se calcula lo mismo para avisar antes de insertar.
  */
@@ -27,7 +28,7 @@ export function normalizeCharge<T extends ChargeKeyFields>(t: T): T {
 
 export function chargeKey(t: ChargeKeyFields): string {
   const n = normalizeCharge(t);
-  return JSON.stringify([n.date, n.movement, n.details, money(n.amount), n.balance == null ? null : money(n.balance)]);
+  return JSON.stringify([n.date, money(n.amount), n.balance == null ? null : money(n.balance)]);
 }
 
 export interface DedupeResult<T> {

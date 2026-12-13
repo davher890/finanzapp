@@ -6,25 +6,26 @@ import { parseTransactionsWorkbook } from '../src/lib/excel.js';
 
 const base = { date: '2025-01-15', movement: 'VODAFONE', details: null, amount: -44.1, balance: 231.2 };
 
-test('la clave usa fecha, movimiento, más datos, importe y saldo', () => {
+test('la clave usa fecha, importe y saldo (no el movimiento ni "más datos")', () => {
   assert.equal(chargeKey(base), chargeKey({ ...base }));
   assert.equal(chargeKey(base), chargeKey({ ...base, movement: '  VODAFONE ', amount: -44.1000001 }));
-  assert.equal(chargeKey(base), chargeKey({ ...base, details: '   ' }), '"" y null son lo mismo');
-  assert.notEqual(chargeKey(base), chargeKey({ ...base, details: 'Recibo' }));
+  assert.equal(chargeKey(base), chargeKey({ ...base, details: '   ' }));
+  assert.equal(chargeKey(base), chargeKey({ ...base, details: 'Recibo' }), 'otro "más datos" es el mismo cargo');
   assert.notEqual(chargeKey(base), chargeKey({ ...base, balance: 200 }));
   assert.notEqual(chargeKey(base), chargeKey({ ...base, balance: null }));
   assert.notEqual(chargeKey(base), chargeKey({ ...base, amount: -44.2 }));
   assert.notEqual(chargeKey(base), chargeKey({ ...base, date: '2025-01-16' }));
-  assert.notEqual(chargeKey(base), chargeKey({ ...base, movement: 'vodafone' }), 'distingue mayúsculas, como la BD');
+  assert.equal(chargeKey(base), chargeKey({ ...base, movement: 'VODAFONE ESPAÑA SAU' }), 'otro movimiento es el mismo cargo');
 });
 
 test('separa nuevos, existentes en BD y repetidos en el fichero', () => {
   const other = { ...base, movement: 'IBERDROLA', amount: -10, balance: 221.2 };
-  const r = splitNewCharges([base, other, { ...other }, { ...base, details: 'x' }], [base]);
+  const third = { ...base, movement: 'ENDESA', amount: -3, balance: 218.2 };
+  const r = splitNewCharges([base, other, { ...other, details: 'x' }, { ...base, details: 'x' }, third], [base]);
   assert.equal(r.toInsert.length, 2);
-  assert.equal(r.existing.length, 1);
+  assert.equal(r.existing.length, 2, 'el de "más datos" distinto ya existe');
   assert.equal(r.repeated.length, 1);
-  assert.equal(r.toInsert[1].details, 'x');
+  assert.equal(r.toInsert[1].movement, 'ENDESA');
 });
 
 test('subir el mismo fichero dos veces no inserta nada la segunda vez', () => {

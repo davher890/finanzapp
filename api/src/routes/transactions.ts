@@ -39,13 +39,12 @@ transactionsRouter.get('/', async (req, res) => {
   res.json(transactions);
 });
 
-const DUPLICATE_MESSAGE = 'Ese cargo ya existe (misma fecha, movimiento, más datos, importe y saldo)';
+const DUPLICATE_MESSAGE = 'Ese cargo ya existe (misma fecha, importe y saldo)';
 const isUniqueViolation = (e: { code?: string } | null) => e?.code === '23505';
 
 /** Busca un cargo idéntico (misma tupla única) en la cuenta. */
 async function findCharge(client: SupabaseClient<any, any, any>, account: number, t: ChargeKeyFields) {
-  let q = client.from('transactions').select('id').eq('account_id', account).eq('date', t.date).eq('movement', t.movement).eq('amount', t.amount);
-  q = t.details == null ? q.is('details', null) : q.eq('details', t.details);
+  let q = client.from('transactions').select('id').eq('account_id', account).eq('date', t.date).eq('amount', t.amount);
   q = t.balance == null ? q.is('balance', null) : q.eq('balance', t.balance);
   return (check(await q.limit(1), 500) ?? [])[0] as { id: number } | undefined;
 }
@@ -143,7 +142,7 @@ async function insertCharges(client: SupabaseClient<any, any, any>, account: num
 
 /**
  * Sube un Excel con cargos (formato "Total gastos": Fecha | Movimiento | Mas datos | Importe | Saldo).
- * Un cargo es único por (fecha, movimiento, más datos, importe, saldo): los que ya están en la base de
+ * Un cargo es único por (fecha, importe, saldo) en su cuenta: los que ya están en la base de
  * datos o se repiten dentro del fichero se omiten, así que subir el mismo fichero dos veces no duplica nada.
  * Con ?dry_run=1 solo devuelve lo que se importaría.
  */
