@@ -2,6 +2,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
 import { requireAuth, sb } from '../lib/auth.js';
+import { accountId, requireAccount } from '../lib/account.js';
 import { check, HttpError } from '../lib/supabase.js';
 import { loadCategories, loadCategorized, loadTransactions, TX_COLUMNS } from '../lib/data.js';
 import { categorize } from '../lib/categorize.js';
@@ -10,7 +11,7 @@ import { normalizeCharge, splitNewCharges, type ChargeKeyFields } from '../lib/d
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 export const transactionsRouter = Router();
-transactionsRouter.use(requireAuth);
+transactionsRouter.use(requireAuth, requireAccount);
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 4 * 1024 * 1024 } });
 const id = z.coerce.number().int().positive();
@@ -31,19 +32,19 @@ function monthRange(month: string) {
   return { from: `${month}-01`, to: `${month}-${String(last).padStart(2, '0')}` };
 }
 
-/** Listado de cargos (opcionalmente de un mes), con su categoría calculada. */
+/** Listado de cargos de la cuenta (opcionalmente de un mes), con su categoría calculada. */
 transactionsRouter.get('/', async (req, res) => {
   const month = req.query.month ? monthParam.parse(req.query.month) : undefined;
-  const { transactions } = await loadCategorized(sb(req), month ? monthRange(month) : {});
+  const { transactions } = await loadCategorized(sb(req), { ...(month ? monthRange(month) : {}), accountId: accountId(req) });
   res.json(transactions);
 });
 
 const DUPLICATE_MESSAGE = 'Ese cargo ya existe (misma fecha, movimiento, más datos, importe y saldo)';
 const isUniqueViolation = (e: { code?: string } | null) => e?.code === '23505';
 
-/** Busca un cargo idéntico (misma tupla única) del usuario. */
-async function findCharge(client: SupabaseClient<any, any, any>, t: ChargeKeyFields) {
-  let q = client.from('transactions').select('id').eq('date', t.date).eq('movement', t.movement).eq('amount', t.amount);
+/** Busca un cargo idéntico (misma tupla única) en la cuenta. */
+async function findCharge(client: SupabaseClient<any, any, any>, account: number, t: ChargeKeyFields) {
+  let q = client.from('transactions').select('id').eq('account_id', account).eq('date', t.date).eq('movement', t.movement).eq('amount', t.amount);
   q = t.details == null ? q.is('details', null) : q.eq('details', t.details);
   q = t.balance == null ? q.is('balance', null) : q.eq('balance', t.balance);
   return (check(await q.limit(1), 500) ?? [])[0] as { id: number } | undefined;
@@ -52,10 +53,11 @@ async function findCharge(client: SupabaseClient<any, any, any>, t: ChargeKeyFie
 transactionsRouter.post('/', async (req, res) => {
   const body = normalizeCharge(transactionInput.parse(req.body));
   const client = sb(req);
-  if (await findCharge(client, body)) throw new HttpError(409, DUPLICATE_MESSAGE);
+  const account = accountId(req);
+  if (await findCharge(client, account, body)) throw new HttpError(409, DUPLICATE_MESSAGE);
   const insert = await client
     .from('transactions')
-    .insert({ ...body, source: 'manual' })
+    .insert({ ...body, account_id: account, source: 'manual' })
     .select(TX_COLUMNS)
     .single();
   if (isUniqueViolation(insert.error)) throw new HttpError(409, DUPLICATE_MESSAGE);
@@ -69,7 +71,13 @@ transactionsRouter.post('/', async (req, res) => {
 
 transactionsRouter.patch('/:id', async (req, res) => {
   const body = transactionInput.partial().parse(req.body);
-  const result = await sb(req).from('transactions').update(body).eq('id', id.parse(req.params.id)).select(TX_COLUMNS).maybeSingle();
+  const result = await sb(req)
+    .from('transactions')
+    .update(body)
+    .eq('id', id.parse(req.params.id))
+    .eq('account_id', accountId(req))
+    .select(TX_COLUMNS)
+    .maybeSingle();
   if (isUniqueViolation(result.error)) throw new HttpError(409, DUPLICATE_MESSAGE);
   const updated = check(result);
   if (!updated) throw new HttpError(404, 'Cargo no encontrado');
@@ -92,6 +100,7 @@ transactionsRouter.put('/:id/category', async (req, res) => {
       .from('transactions')
       .update({ category_override_id: category_id })
       .eq('id', id.parse(req.params.id))
+      .eq('account_id', accountId(req))
       .select(TX_COLUMNS)
       .maybeSingle(),
   ) as any;
@@ -109,7 +118,7 @@ transactionsRouter.put('/:id/category', async (req, res) => {
 });
 
 transactionsRouter.delete('/:id', async (req, res) => {
-  check(await sb(req).from('transactions').delete().eq('id', id.parse(req.params.id)));
+  check(await sb(req).from('transactions').delete().eq('id', id.parse(req.params.id)).eq('account_id', accountId(req)));
   res.status(204).end();
 });
 
@@ -119,11 +128,11 @@ type Charge = ChargeKeyFields;
  * Inserta los cargos por lotes. Si un lote choca con la restricción única (p. ej. dos subidas
  * a la vez), se reintenta fila a fila y las que ya existen se cuentan como existentes.
  */
-async function insertCharges(client: SupabaseClient<any, any, any>, rows: Charge[]) {
+async function insertCharges(client: SupabaseClient<any, any, any>, account: number, rows: Charge[]) {
   let inserted = 0;
   let conflicts = 0;
   for (let i = 0; i < rows.length; i += 500) {
-    const chunk = rows.slice(i, i + 500).map((r) => ({ ...r, source: 'excel' }));
+    const chunk = rows.slice(i, i + 500).map((r) => ({ ...r, account_id: account, source: 'excel' }));
     const { error } = await client.from('transactions').insert(chunk);
     if (!error) {
       inserted += chunk.length;
@@ -160,13 +169,13 @@ transactionsRouter.post('/upload', upload.single('file'), async (req, res) => {
   let stored: Charge[] = [];
   if (parsed.rows.length) {
     const dates = parsed.rows.map((r) => r.date).sort();
-    stored = await loadTransactions(client, { from: dates[0], to: dates[dates.length - 1] });
+    stored = await loadTransactions(client, { from: dates[0], to: dates[dates.length - 1], accountId: accountId(req) });
   }
   const split = splitNewCharges(parsed.rows, stored);
 
   let inserted = 0;
   let conflicts = 0;
-  if (!dryRun) ({ inserted, conflicts } = await insertCharges(client, split.toInsert));
+  if (!dryRun) ({ inserted, conflicts } = await insertCharges(client, accountId(req), split.toInsert));
 
   const existing = split.existing.length + conflicts;
   res.json({

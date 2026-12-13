@@ -24,7 +24,9 @@ finanzapp/
 
 **Ficheros admitidos.** `.xlsx` y `.xls` (el extracto que descarga el banco, incluidos los `.xls` que en realidad son HTML). Se busca la fila con las cabeceras `Fecha`, `Movimiento`, `Más datos`, `Importe` y `Saldo` en las 15 primeras filas, así que puede haber títulos encima y columnas de más (como `Fecha valor`). Los textos en formato español (`-41,76`, `23/11/2026`) se interpretan correctamente.
 
-**Cargos únicos.** Un cargo es único por `(usuario, fecha, movimiento, más datos, importe, saldo)`; la base de datos lo garantiza con la restricción `transactions_unique_charge` (un "más datos" o saldo vacío cuenta como igual a otro vacío). Al añadir un cargo a mano que ya existe, la API responde 409. Al subir un Excel se omiten los cargos que ya existen y las filas repetidas dentro del propio fichero, así que subir el mismo fichero dos veces no duplica nada.
+**Cuentas y tarjetas.** Cada cargo pertenece a una cuenta o tarjeta del usuario (solo nombre y tipo, sin números). La app envía la seleccionada en la cabecera `X-Account-Id` y la API filtra por ella los cargos, meses, resúmenes, búsquedas e importaciones. Las categorías y conceptos son comunes a todas. Borrar una cuenta borra sus cargos.
+
+**Cargos únicos.** Un cargo es único por `(usuario, cuenta, fecha, movimiento, más datos, importe, saldo)`; la base de datos lo garantiza con la restricción `transactions_unique_charge` (un "más datos" o saldo vacío cuenta como igual a otro vacío). Al añadir un cargo a mano que ya existe, la API responde 409. Al subir un Excel se omiten los cargos que ya existen y las filas repetidas dentro del propio fichero, así que subir el mismo fichero dos veces no duplica nada.
 
 Tipos de categoría (sustituyen a los `">0"`/`"<0"` de las fórmulas de Agregado):
 
@@ -41,6 +43,7 @@ Al importar la pestaña Metadata, NOMINA se crea como *ingreso*, BIZUM y TRANSFE
    Si la base de datos se creó con una versión anterior de ese fichero, ejecuta también [`api/sql/002_transactions_unique.sql`](api/sql/002_transactions_unique.sql): borra cargos repetidos y añade la restricción de unicidad.
    Para que las sugerencias de categoría tengan en cuenta lo que han asignado otros usuarios, ejecuta [`api/sql/003_suggest_from_others.sql`](api/sql/003_suggest_from_others.sql) (sin ella, las sugerencias funcionan solo con tus datos).
    Ejecuta [`api/sql/004_transaction_category_override.sql`](api/sql/004_transaction_category_override.sql) para poder cambiar la categoría de un cargo concreto desde la búsqueda (añade `transactions.category_override_id`). **Es obligatoria**: la API lee esa columna.
+   Ejecuta [`api/sql/005_accounts.sql`](api/sql/005_accounts.sql) para tener cuentas y tarjetas (tabla `accounts` y `transactions.account_id`). Los cargos que ya tenías pasan a una cuenta "Cuenta principal". **Es obligatoria**: la API filtra los cargos por cuenta.
 2. En **Project Settings → API → Exposed schemas** (Data API) añade `finanzapp`.
 3. En **Authentication → Providers** deja activo *Email*. Si "Confirm email" está activado, tras registrarse hay que confirmar el correo antes de entrar.
 4. En **Authentication → URL Configuration** (necesario para "¿Has olvidado tu contraseña?"):
@@ -82,7 +85,10 @@ FINANZAPP_TEST_XLSX=/ruta/Gastos.xlsx npm test        # además reproduce la pes
 | POST | `/auth/reset-password` | Nueva contraseña con los tokens del enlace `{access_token, refresh_token, password}` → sesión |
 | POST | `/auth/change-password` | Cambia la contraseña desde el perfil `{current_password, new_password}` → sesión nueva |
 | GET | `/auth/me` | Usuario actual (email, fecha de alta, último acceso) |
-| GET | `/categories` | Categorías con conceptos y nº/total de cargos |
+| GET | `/accounts` | Cuentas y tarjetas con su nº de cargos |
+| POST | `/accounts` | Crear `{name, kind}` (`kind`: `cuenta` o `tarjeta`) |
+| PATCH / DELETE | `/accounts/:id` | Editar / borrar (borra también sus cargos) |
+| GET | `/categories` | Categorías con conceptos y nº/total de cargos (de la cuenta, si llega `X-Account-Id`) |
 | POST | `/categories` | Crear `{name, kind}` |
 | PATCH / DELETE | `/categories/:id` | Editar / borrar |
 | PUT | `/categories/order` | Reordenar `{ids: [...]}` |
@@ -94,12 +100,13 @@ FINANZAPP_TEST_XLSX=/ruta/Gastos.xlsx npm test        # además reproduce la pes
 | GET | `/transactions?month=YYYY-MM` | Cargos con su categoría |
 | POST | `/transactions` | Cargo manual `{date, movement, details?, amount, balance?}` |
 | PATCH / DELETE | `/transactions/:id` | Editar / borrar |
+| PUT | `/transactions/:id/category` | Categoría manual del cargo `{category_id}` (`null` vuelve a la automática) |
 | POST | `/transactions/upload[?dry_run=1]` | Subir un .xlsx o .xls de cargos (multipart `file`); omite los que ya existen y los repetidos en el fichero |
 | GET | `/reports/months` | Meses con datos agrupados por año |
 | GET | `/reports/summary/:month` | Resumen tipo Agregado |
 | GET | `/reports/search?q=REGEX[&details=1]` | Búsqueda por expresión regular + total por mes |
 
-Todas salvo `/auth/*` requieren `Authorization: Bearer <access_token>`.
+Todas salvo `/auth/*` requieren `Authorization: Bearer <access_token>`. Las de `/transactions` y `/reports` requieren además `X-Account-Id: <id de la cuenta o tarjeta>`.
 
 ## 3. Front (`app/`)
 
@@ -112,7 +119,7 @@ flutter run -d chrome --dart-define=API_URL=http://localhost:3000
 
 En el emulador de Android usa `API_URL=http://10.0.2.2:3000`.
 
-Pantallas: login/registro (con "¿Has olvidado tu contraseña?"), nueva contraseña (al abrir el enlace del email), perfil (datos de la cuenta y cambio de contraseña), inicio (qué es FinanzApp), añadir cargos (manual o Excel), categorías (crear, conceptos, importar Metadata, asignar los "sin categoría"), meses (resumen tipo Agregado) y búsqueda por expresión regular.
+Pantallas: login/registro (con "¿Has olvidado tu contraseña?"), nueva contraseña (al abrir el enlace del email), perfil (datos de la cuenta y cambio de contraseña), cuentas y tarjetas (con el selector arriba a la derecha), inicio (qué es FinanzApp), añadir cargos (manual o Excel), categorías (crear, conceptos, importar Metadata, asignar los "sin categoría"), meses (resumen tipo Agregado) y búsqueda por expresión regular.
 
 ### APK de Android e instalación en el móvil
 

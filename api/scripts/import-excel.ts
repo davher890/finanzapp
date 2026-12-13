@@ -4,7 +4,10 @@
  *   2. cargos de la pestaña "Total gastos" (vista previa + confirmación)
  *   3. compara el resumen de cada mes con los valores de la pestaña "Agregado" (si la tiene)
  *
- * Uso:  npm run import -- "/ruta/Gastos.xlsx" [--api http://localhost:3000] [--email tu@email] [--yes]
+ * Uso:  npm run import -- "/ruta/Gastos.xlsx" [--api http://localhost:3000] [--email tu@email]
+ *                         [--account "Nombre"] [--kind cuenta|tarjeta] [--yes]
+ * Los cargos van a la cuenta o tarjeta --account (se crea si no existe, del tipo --kind). Sin --account se usa
+ * tu única cuenta, o se pregunta cuál si tienes varias.
  * La contraseña se pide por terminal y no se muestra.
  */
 import { readFile } from 'node:fs/promises';
@@ -18,12 +21,12 @@ const flag = (name: string) => {
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : undefined;
 };
-const file = args.find((a, i) => !a.startsWith('--') && !['--api', '--email'].includes(args[i - 1]));
+const file = args.find((a, i) => !a.startsWith('--') && !['--api', '--email', '--account', '--kind'].includes(args[i - 1]));
 const api = (flag('--api') ?? process.env.API_URL ?? 'http://localhost:3000').replace(/\/$/, '');
 const yes = args.includes('--yes');
 
 if (!file) {
-  console.error('Uso: npm run import -- "/ruta/Gastos.xlsx" [--api URL] [--email EMAIL] [--yes]');
+  console.error('Uso: npm run import -- "/ruta/Gastos.xlsx" [--api URL] [--email EMAIL] [--account NOMBRE] [--kind cuenta|tarjeta] [--yes]');
   process.exit(1);
 }
 
@@ -60,9 +63,13 @@ async function ask(question: string, hidden = false): Promise<string> {
   });
 }
 
+/** Cuenta o tarjeta a la que van los cargos (cabecera X-Account-Id). */
+let accountId: number | undefined;
+
 async function call(path: string, init: RequestInit & { token?: string } = {}) {
   const headers: Record<string, string> = { ...(init.headers as Record<string, string>) };
   if (init.token) headers.Authorization = `Bearer ${init.token}`;
+  if (accountId != null) headers['X-Account-Id'] = String(accountId);
   const res = await fetch(api + path, { ...init, headers });
   const body = res.status === 204 ? null : await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(`${init.method ?? 'GET'} ${path} → ${res.status}: ${(body as any)?.error ?? res.statusText}`);
@@ -73,6 +80,33 @@ function form(bytes: Buffer, name: string) {
   const fd = new FormData();
   fd.append('file', new Blob([new Uint8Array(bytes)]), name);
   return fd;
+}
+
+type Account = { id: number; name: string; kind: 'cuenta' | 'tarjeta' };
+
+async function pickAccount(token: string): Promise<Account> {
+  const accounts: Account[] = await call('/accounts', { token });
+  const create = (name: string) => {
+    const kind = flag('--kind') ?? 'cuenta';
+    if (kind !== 'cuenta' && kind !== 'tarjeta') throw new Error('--kind debe ser cuenta o tarjeta');
+    return call('/accounts', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name, kind }),
+      token,
+    }) as Promise<Account>;
+  };
+  const wanted = flag('--account');
+  if (wanted) {
+    return accounts.find((a) => a.name.toLowerCase() === wanted.trim().toLowerCase()) ?? (await create(wanted.trim()));
+  }
+  if (accounts.length === 0) return create('Cuenta principal');
+  if (accounts.length === 1) return accounts[0];
+  accounts.forEach((a, i) => console.log(`  ${i + 1}. ${a.name} (${a.kind})`));
+  const n = Number(await ask('¿A qué cuenta o tarjeta van los cargos? Número: '));
+  const chosen = accounts[n - 1];
+  if (!chosen) throw new Error('Opción no válida');
+  return chosen;
 }
 
 async function main() {
@@ -92,7 +126,12 @@ async function main() {
     body: JSON.stringify({ email, password }),
   });
   const token: string = session.access_token;
-  console.log(`✔ Sesión iniciada como ${session.user.email}\n`);
+  console.log(`✔ Sesión iniciada como ${session.user.email}`);
+
+  // 0. Cuenta o tarjeta
+  const account = await pickAccount(token);
+  accountId = account.id;
+  console.log(`✔ Los cargos van a ${account.kind === 'tarjeta' ? 'la tarjeta' : 'la cuenta'} "${account.name}"\n`);
 
   // 1. Categorías
   const cats = await call('/categories/import', { method: 'POST', body: form(bytes, name), token }).catch((e: Error) => {

@@ -15,7 +15,7 @@ class AddChargesScreen extends StatelessWidget {
       length: 2,
       child: PageBody(
         title: 'Añadir cargos',
-        subtitle: 'Apunta un cargo a mano o sube un Excel con varios.',
+        subtitle: 'Apunta un cargo a mano o sube un Excel con varios. Se guardan en ${selectedAccountLabel()}.',
         maxWidth: 760,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

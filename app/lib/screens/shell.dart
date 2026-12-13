@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../api/account_state.dart';
 import '../api/api_client.dart';
+import '../widgets/account_picker.dart';
+import '../widgets/page.dart';
+import 'accounts_screen.dart';
 import 'add_charges_screen.dart';
 import 'categories_screen.dart';
 import 'home_screen.dart';
@@ -21,6 +25,7 @@ const _sections = [
   _Section('Categorías', Icons.category_outlined, Icons.category),
   _Section('Meses', Icons.calendar_month_outlined, Icons.calendar_month),
   _Section('Búsqueda', Icons.manage_search_outlined, Icons.manage_search),
+  _Section('Cuentas y tarjetas', Icons.account_balance_wallet_outlined, Icons.account_balance_wallet),
   _Section('Perfil', Icons.person_outline, Icons.person),
 ];
 
@@ -32,19 +37,50 @@ class Shell extends StatefulWidget {
   State<Shell> createState() => _ShellState();
 }
 
+const _accountsIndex = 5;
+
+/// Secciones que trabajan sobre la cuenta o tarjeta seleccionada.
+const _needsAccount = {1, 3, 4};
+
 class _ShellState extends State<Shell> {
+  final _accounts = AccountState.instance;
   int _index = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _accounts.reset();
+    _accounts.load();
+  }
 
   void _go(int i) => setState(() => _index = i);
 
-  Widget _page() => switch (_index) {
-        0 => HomeScreen(onNavigate: _go),
-        1 => const AddChargesScreen(),
-        2 => const CategoriesScreen(),
-        3 => const MonthsScreen(),
-        4 => const SearchScreen(),
-        _ => const ProfileScreen(),
-      };
+  Widget _page() {
+    if (_needsAccount.contains(_index)) {
+      if (!_accounts.loaded) return const Center(child: CircularProgressIndicator());
+      if (_accounts.selectedId == null) {
+        if (_accounts.error != null) return ErrorRetry(error: _accounts.error!, onRetry: _accounts.load);
+        return EmptyState(
+          icon: Icons.account_balance_wallet_outlined,
+          message: 'Para apuntar y consultar cargos, crea primero una cuenta o tarjeta.',
+          action: FilledButton.icon(
+            onPressed: () => _go(_accountsIndex),
+            icon: const Icon(Icons.add),
+            label: const Text('Crear cuenta o tarjeta'),
+          ),
+        );
+      }
+    }
+    return switch (_index) {
+      0 => HomeScreen(onNavigate: _go),
+      1 => const AddChargesScreen(),
+      2 => const CategoriesScreen(),
+      3 => const MonthsScreen(),
+      4 => const SearchScreen(),
+      _accountsIndex => const AccountsScreen(),
+      _ => const ProfileScreen(),
+    };
+  }
 
   Future<void> _logout() async {
     final ok = await showDialog<bool>(
@@ -63,9 +99,15 @@ class _ShellState extends State<Shell> {
 
   @override
   Widget build(BuildContext context) {
+    // Al cambiar de cuenta, la pantalla se vuelve a crear y recarga sus datos de la nueva cuenta.
+    return ListenableBuilder(listenable: _accounts, builder: (context, _) => _build(context));
+  }
+
+  Widget _build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= 900;
     final email = ApiClient.instance.session?.email ?? '';
-    final page = KeyedSubtree(key: ValueKey(_index), child: _page());
+    final page = KeyedSubtree(key: ValueKey((_index, _accounts.loaded, _accounts.selectedId)), child: _page());
+    final picker = AccountPicker(onManage: () => _go(_accountsIndex));
 
     if (wide) {
       return Scaffold(
@@ -102,14 +144,22 @@ class _ShellState extends State<Shell> {
               ],
             ),
             const VerticalDivider(width: 1),
-            Expanded(child: page),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                  child: Align(alignment: Alignment.centerRight, child: picker),
+                ),
+                Expanded(child: page),
+              ]),
+            ),
           ],
         ),
       );
     }
 
     return Scaffold(
-      appBar: AppBar(title: Text(_sections[_index].label)),
+      appBar: AppBar(title: Text(_sections[_index].label), actions: [picker, const SizedBox(width: 8)]),
       drawer: NavigationDrawer(
         selectedIndex: _index,
         onDestinationSelected: (i) {

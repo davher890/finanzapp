@@ -58,9 +58,9 @@ class _MonthsScreenState extends State<MonthsScreen> {
     if (_error != null) return ErrorRetry(error: _error!, onRetry: _load);
     if (_years == null) return const Center(child: CircularProgressIndicator());
     if (_years!.isEmpty) {
-      return const EmptyState(
+      return EmptyState(
         icon: Icons.calendar_month_outlined,
-        message: 'Todavía no hay cargos.\nAñádelos desde "Añadir cargos".',
+        message: 'Todavía no hay cargos en ${selectedAccountLabel()}.\nAñádelos desde "Añadir cargos".',
       );
     }
     final wide = MediaQuery.sizeOf(context).width >= 900;

@@ -40,6 +40,10 @@ class ApiClient extends ChangeNotifier {
   Session? get session => _session;
   bool get isLoggedIn => _session != null;
 
+  /// Cuenta o tarjeta seleccionada: se envía en cada petición (cabecera X-Account-Id) y la API
+  /// filtra por ella los cargos, meses, resúmenes y búsquedas. La gestiona [AccountState].
+  int? accountId;
+
   Future<void> restore() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_prefsKey);
@@ -134,6 +138,13 @@ class ApiClient extends ChangeNotifier {
   Future<dynamic> importCategories(Uint8List bytes, String filename) =>
       upload('/categories/import', bytes, filename);
 
+  // ---------- Cuentas y tarjetas ----------
+
+  Future<List<dynamic>> accounts() async => await get('/accounts') as List<dynamic>;
+  Future<dynamic> createAccount(String name, String kind) => post('/accounts', {'name': name, 'kind': kind});
+  Future<dynamic> updateAccount(int id, Map<String, dynamic> data) => _request('PATCH', '/accounts/$id', body: data);
+  Future<void> deleteAccount(int id) => _request('DELETE', '/accounts/$id');
+
   // ---------- Cargos ----------
 
   Future<dynamic> createTransaction(Map<String, dynamic> data) => post('/transactions', data);
@@ -181,6 +192,7 @@ class ApiClient extends ChangeNotifier {
   Future<dynamic> _send(http.BaseRequest Function() build, {required bool auth, bool retried = false}) async {
     final req = build();
     if (auth && _session != null) req.headers['Authorization'] = 'Bearer ${_session!.accessToken}';
+    if (auth && accountId != null) req.headers['X-Account-Id'] = '$accountId';
     http.Response res;
     try {
       res = await http.Response.fromStream(await req.send());

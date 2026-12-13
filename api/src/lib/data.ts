@@ -22,11 +22,19 @@ export async function loadCategories(sb: Sb): Promise<Category[]> {
   return categories.map((c) => ({ ...c, concepts: byCategory.get(c.id) ?? [] }));
 }
 
-export async function loadTransactions(sb: Sb, range: { from?: string; to?: string } = {}): Promise<Transaction[]> {
+/** Filtro de cargos: rango de fechas y, si se indica, solo los de una cuenta o tarjeta. */
+export interface TxFilter {
+  from?: string;
+  to?: string;
+  accountId?: number;
+}
+
+export async function loadTransactions(sb: Sb, range: TxFilter = {}): Promise<Transaction[]> {
   const rows = await fetchAll<Transaction>((from, to) => {
     let q = sb.from('transactions').select(TX_COLUMNS);
     if (range.from) q = q.gte('date', range.from);
     if (range.to) q = q.lte('date', range.to);
+    if (range.accountId != null) q = q.eq('account_id', range.accountId);
     return q.order('date').order('id').range(from, to);
   });
   return rows.map((r) => ({
@@ -37,7 +45,7 @@ export async function loadTransactions(sb: Sb, range: { from?: string; to?: stri
   }));
 }
 
-export async function loadCategorized(sb: Sb, range: { from?: string; to?: string } = {}) {
+export async function loadCategorized(sb: Sb, range: TxFilter = {}) {
   const [categories, transactions] = await Promise.all([loadCategories(sb), loadTransactions(sb, range)]);
   return { categories, transactions: categorize(transactions, categories) };
 }

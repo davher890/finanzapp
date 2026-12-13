@@ -2,6 +2,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
 import { requireAuth, sb } from '../lib/auth.js';
+import { optionalAccount } from '../lib/account.js';
 import { check, HttpError } from '../lib/supabase.js';
 import { loadCategories, loadCategorized } from '../lib/data.js';
 import { parseCategoriesWorkbook } from '../lib/excel.js';
@@ -15,9 +16,12 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 4 *
 const kind = z.enum(['gasto', 'ingreso', 'mixto']);
 const id = z.coerce.number().int().positive();
 
-/** Categorías con sus conceptos y el nº de cargos y total que tiene asignado cada una. */
-categoriesRouter.get('/', async (req, res) => {
-  const { categories, transactions } = await loadCategorized(sb(req));
+/**
+ * Categorías con sus conceptos y el nº de cargos y total que tiene asignado cada una
+ * (de la cuenta seleccionada si llega X-Account-Id; las categorías son comunes a todas las cuentas).
+ */
+categoriesRouter.get('/', optionalAccount, async (req, res) => {
+  const { categories, transactions } = await loadCategorized(sb(req), { accountId: req.accountId });
   const stats = new Map<number, { count: number; total: number }>();
   for (const t of transactions) {
     if (t.category_id == null) continue;
@@ -91,9 +95,9 @@ categoriesRouter.delete('/concepts/:conceptId', async (req, res) => {
 });
 
 /** Movimientos que no encajan en ninguna categoría (irán a OTROS), del más reciente al más antiguo, con sugerencias. */
-categoriesRouter.get('/uncategorized', async (req, res) => {
+categoriesRouter.get('/uncategorized', optionalAccount, async (req, res) => {
   const client = sb(req);
-  const { categories, transactions } = await loadCategorized(client);
+  const { categories, transactions } = await loadCategorized(client, { accountId: req.accountId });
   const movements = [...new Set(transactions.filter((t) => t.category_id == null).map((t) => t.movement.trim()))];
   res.json(uncategorizedWithSuggestions(categories, transactions, await othersHits(client, movements)));
 });

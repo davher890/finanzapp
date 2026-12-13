@@ -152,7 +152,7 @@ class _SearchScreenState extends State<SearchScreen> {
     final r = _result;
     return PageBody(
       title: 'Búsqueda de cargos',
-      subtitle: 'Busca por expresión regular en el movimiento (no distingue mayúsculas).',
+      subtitle: 'Busca por expresión regular en el movimiento (no distingue mayúsculas) en ${selectedAccountLabel()}.',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

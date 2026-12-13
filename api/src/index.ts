@@ -4,6 +4,7 @@ import multer from 'multer';
 import { ZodError } from 'zod';
 import { HttpError } from './lib/supabase.js';
 import { authRouter } from './routes/auth.js';
+import { accountsRouter } from './routes/accounts.js';
 import { categoriesRouter } from './routes/categories.js';
 import { transactionsRouter } from './routes/transactions.js';
 import { reportsRouter } from './routes/reports.js';
@@ -22,6 +23,7 @@ app.get('/health', (_req, res) => {
 });
 
 app.use('/auth', authRouter);
+app.use('/accounts', accountsRouter);
 app.use('/categories', categoriesRouter);
 app.use('/transactions', transactionsRouter);
 app.use('/reports', reportsRouter);

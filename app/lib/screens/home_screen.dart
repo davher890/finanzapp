@@ -34,6 +34,12 @@ class HomeScreen extends StatelessWidget {
         'Búsqueda',
         'Busca cargos con una expresión regular (p. ej. AMAZON|AMZN) y ve el total por mes.'
       ),
+      (
+        5,
+        Icons.account_balance_wallet,
+        'Cuentas y tarjetas',
+        'Crea tus cuentas y tarjetas y elige arriba a la derecha sobre cuál apuntas y consultas los cargos.'
+      ),
     ];
 
     return PageBody(

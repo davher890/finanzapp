@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../api/account_state.dart';
+
 final _money = NumberFormat.currency(locale: 'es_ES', symbol: '€', decimalDigits: 2);
 final _pct = NumberFormat.decimalPercentPattern(locale: 'es_ES', decimalDigits: 1);
 
@@ -60,4 +62,11 @@ String alphaKey(String s) {
     buf.write(i >= 0 ? to[i] : ch);
   }
   return buf.toString();
+}
+
+/// "la cuenta X" / "la tarjeta X" de la cuenta seleccionada, para los textos de las pantallas.
+String selectedAccountLabel() {
+  final a = AccountState.instance.selected;
+  if (a == null) return 'la cuenta seleccionada';
+  return '${a['kind'] == 'tarjeta' ? 'la tarjeta' : 'la cuenta'} "${a['name']}"';
 }
