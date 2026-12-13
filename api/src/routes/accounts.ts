@@ -31,10 +31,23 @@ accountsRouter.post('/', async (req, res) => {
   res.status(201).json({ ...created, transactions: 0 });
 });
 
+/** Editar nombre o tipo. El tipo solo se puede cambiar sin cargos: cuentas y tarjetas guardan los suyos en tablas distintas. */
 accountsRouter.patch('/:id', async (req, res) => {
   const body = z.object({ name: name.optional(), kind: kind.optional() }).parse(req.body);
+  const accountId = id.parse(req.params.id);
+  const client = sb(req);
+  if (body.kind) {
+    const current = check(await client.from('accounts').select('kind').eq('id', accountId).maybeSingle()) as { kind: string } | null;
+    if (!current) throw new HttpError(404, 'Cuenta o tarjeta no encontrada');
+    if (current.kind !== body.kind) {
+      const months = check(await client.from('months').select('transactions').eq('account_id', accountId)) as { transactions: number }[];
+      if (months.some((m) => m.transactions > 0)) {
+        throw new HttpError(409, 'No se puede cambiar el tipo de una cuenta o tarjeta que ya tiene cargos');
+      }
+    }
+  }
   const updated = check(
-    await sb(req).from('accounts').update(body).eq('id', id.parse(req.params.id)).select('id, name, kind, created_at').maybeSingle(),
+    await client.from('accounts').update(body).eq('id', accountId).select('id, name, kind, created_at').maybeSingle(),
   );
   if (!updated) throw new HttpError(404, 'Cuenta o tarjeta no encontrada');
   res.json(updated);

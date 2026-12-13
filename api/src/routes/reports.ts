@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth, sb } from '../lib/auth.js';
-import { accountId, requireAccount } from '../lib/account.js';
+import { accountId, accountKind, requireAccount } from '../lib/account.js';
 import { check, HttpError } from '../lib/supabase.js';
 import { loadCategorized } from '../lib/data.js';
 import { buildMonthSummary, monthOf } from '../lib/summary.js';
@@ -38,7 +38,7 @@ reportsRouter.get('/summary/:month', async (req, res) => {
     .string()
     .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Mes en formato YYYY-MM')
     .parse(req.params.month);
-  const { categories, transactions } = await loadCategorized(sb(req), { accountId: accountId(req) });
+  const { categories, transactions } = await loadCategorized(sb(req), { accountId: accountId(req), kind: accountKind(req) });
   res.json(buildMonthSummary(month, transactions, categories));
 });
 
@@ -62,7 +62,7 @@ reportsRouter.get('/search', async (req, res) => {
     throw new HttpError(400, `Expresión regular no válida: ${(e as Error).message}`);
   }
   const inDetails = details === '1' || details === 'true';
-  const { transactions } = await loadCategorized(sb(req), { from, to, accountId: accountId(req) });
+  const { transactions } = await loadCategorized(sb(req), { from, to, accountId: accountId(req), kind: accountKind(req) });
   const matches = transactions.filter((t) => re.test(t.movement) || (inDetails && t.details != null && re.test(t.details)));
 
   const byMonth = new Map<string, { month: string; count: number; total: number; expenses: number; income: number }>();
@@ -112,7 +112,7 @@ reportsRouter.get('/search', async (req, res) => {
  */
 reportsRouter.get('/duplicates', async (req, res) => {
   const { days } = z.object({ days: z.coerce.number().int().min(0).max(366).optional() }).parse(req.query);
-  const { transactions } = await loadCategorized(sb(req), { accountId: accountId(req) });
+  const { transactions } = await loadCategorized(sb(req), { accountId: accountId(req), kind: accountKind(req) });
   const groups = findDuplicates(transactions, days);
   res.json({
     days: days ?? null,

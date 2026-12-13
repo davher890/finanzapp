@@ -308,7 +308,7 @@ class _ExcelUploadState extends State<_ExcelUpload> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Un cargo es único por fecha, importe y saldo (el movimiento y "más datos" no cuentan): los que ya existen '
+                  '${AccountState.instance.selected?['kind'] == 'tarjeta' ? 'En una tarjeta, un cargo es único por fecha, movimiento, más datos, importe y saldo' : 'En una cuenta, un cargo es único por fecha, importe y saldo (el movimiento y "más datos" no cuentan)'}: los que ya existen '
                   'o se repiten dentro del fichero se omiten, así que subir el mismo fichero dos veces no duplica nada.',
                   style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                 ),

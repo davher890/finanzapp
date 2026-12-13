@@ -47,3 +47,16 @@ test('Excel real: segunda subida sin cargos nuevos', { skip: !xlsx && 'define FI
   assert.equal(second.toInsert.length, 0);
   console.log(`  ${rows.length} filas, ${first.toInsert.length} únicas, ${first.repeated.length} repetidas en el fichero`);
 });
+
+test('en una tarjeta (sin saldo) el movimiento y "más datos" sí cuentan', () => {
+  const card = { date: '2025-03-01', movement: 'CAFETERIA', details: null, amount: 1.5, balance: null };
+  assert.notEqual(chargeKey(card, 'tarjeta'), chargeKey({ ...card, movement: 'PEAJE' }, 'tarjeta'));
+  assert.notEqual(chargeKey(card, 'tarjeta'), chargeKey({ ...card, details: 'Op. 123' }, 'tarjeta'));
+  assert.equal(chargeKey(card, 'tarjeta'), chargeKey({ ...card, movement: ' CAFETERIA ' }, 'tarjeta'));
+  // En una cuenta, esos dos serían el mismo cargo.
+  assert.equal(chargeKey(card), chargeKey({ ...card, movement: 'PEAJE' }));
+
+  const r = splitNewCharges([card, { ...card, movement: 'PEAJE' }, { ...card }], [], 'tarjeta');
+  assert.equal(r.toInsert.length, 2, 'café y peaje el mismo día no se pierden');
+  assert.equal(r.repeated.length, 1);
+});

@@ -1,8 +1,13 @@
+import type { AccountKind } from './data.js';
+
 /**
- * Un cargo es único por (usuario, cuenta, fecha, importe, saldo). El movimiento y "más datos" no cuentan:
- * el mismo cargo puede traer textos distintos según el fichero del que venga (sql/007).
- * La base de datos lo garantiza con la restricción `transactions_unique_charge`;
- * aquí se calcula lo mismo para avisar antes de insertar.
+ * Cuándo dos cargos son el mismo (sql/007), dentro de una misma cuenta o tarjeta:
+ * - Cuenta:  misma fecha, importe y saldo. El movimiento y "más datos" no cuentan: el mismo cargo puede
+ *            traer textos distintos según el fichero del que venga (restricción transactions_unique_charge).
+ * - Tarjeta: misma fecha, movimiento, "más datos", importe y saldo. Los extractos de tarjeta no traen saldo,
+ *            así que dos compras del mismo día y mismo importe en comercios distintos son cargos distintos
+ *            (restricción card_transactions_unique_charge).
+ * Aquí se calcula lo mismo que la base de datos para avisar antes de insertar.
  */
 export interface ChargeKeyFields {
   date: string;
@@ -26,9 +31,12 @@ export function normalizeCharge<T extends ChargeKeyFields>(t: T): T {
   };
 }
 
-export function chargeKey(t: ChargeKeyFields): string {
+export function chargeKey(t: ChargeKeyFields, kind: AccountKind = 'cuenta'): string {
   const n = normalizeCharge(t);
-  return JSON.stringify([n.date, money(n.amount), n.balance == null ? null : money(n.balance)]);
+  const balance = n.balance == null ? null : money(n.balance);
+  return kind === 'tarjeta'
+    ? JSON.stringify([n.date, n.movement, n.details, money(n.amount), balance])
+    : JSON.stringify([n.date, money(n.amount), balance]);
 }
 
 export interface DedupeResult<T> {
@@ -40,13 +48,17 @@ export interface DedupeResult<T> {
   repeated: T[];
 }
 
-export function splitNewCharges<T extends ChargeKeyFields>(rows: T[], stored: ChargeKeyFields[]): DedupeResult<T> {
-  const inDb = new Set(stored.map(chargeKey));
+export function splitNewCharges<T extends ChargeKeyFields>(
+  rows: T[],
+  stored: ChargeKeyFields[],
+  kind: AccountKind = 'cuenta',
+): DedupeResult<T> {
+  const inDb = new Set(stored.map((t) => chargeKey(t, kind)));
   const seen = new Set<string>();
   const out: DedupeResult<T> = { toInsert: [], existing: [], repeated: [] };
   for (const row of rows) {
     const normalized = normalizeCharge(row);
-    const key = chargeKey(normalized);
+    const key = chargeKey(normalized, kind);
     if (inDb.has(key)) out.existing.push(normalized);
     else if (seen.has(key)) out.repeated.push(normalized);
     else {

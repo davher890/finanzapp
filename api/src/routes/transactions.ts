@@ -4,7 +4,16 @@ import { z } from 'zod';
 import { requireAuth, sb } from '../lib/auth.js';
 import { accountId, accountKind, requireAccount } from '../lib/account.js';
 import { check, HttpError } from '../lib/supabase.js';
-import { loadCategories, loadCategorized, loadTransactions, rowToTransaction, toStoredAmount, TX_COLUMNS } from '../lib/data.js';
+import {
+  loadCategories,
+  loadCategorized,
+  loadTransactions,
+  rowToTransaction,
+  toStoredAmount,
+  TX_COLUMNS,
+  txTable,
+  type AccountKind,
+} from '../lib/data.js';
 import { categorize } from '../lib/categorize.js';
 import { parseTransactionsWorkbook } from '../lib/excel.js';
 import { normalizeCharge, splitNewCharges, type ChargeKeyFields } from '../lib/dedupe.js';
@@ -35,17 +44,24 @@ function monthRange(month: string) {
 /** Listado de cargos de la cuenta (opcionalmente de un mes), con su categoría calculada. */
 transactionsRouter.get('/', async (req, res) => {
   const month = req.query.month ? monthParam.parse(req.query.month) : undefined;
-  const { transactions } = await loadCategorized(sb(req), { ...(month ? monthRange(month) : {}), accountId: accountId(req) });
+  const { transactions } = await loadCategorized(sb(req), { ...(month ? monthRange(month) : {}), accountId: accountId(req), kind: accountKind(req) });
   res.json(transactions);
 });
 
-const DUPLICATE_MESSAGE = 'Ese cargo ya existe (misma fecha, importe y saldo)';
+const duplicateMessage = (kind: AccountKind) =>
+  kind === 'tarjeta'
+    ? 'Ese cargo ya existe (misma fecha, movimiento, más datos, importe y saldo)'
+    : 'Ese cargo ya existe (misma fecha, importe y saldo)';
 const isUniqueViolation = (e: { code?: string } | null) => e?.code === '23505';
 
-/** Busca un cargo idéntico (misma tupla única) en la cuenta. */
-async function findCharge(client: SupabaseClient<any, any, any>, account: number, t: ChargeKeyFields) {
-  let q = client.from('transactions').select('id').eq('account_id', account).eq('date', t.date).eq('amount', t.amount);
+/** Busca un cargo igual (misma clave única, que depende del tipo de cuenta; ver dedupe.ts) en la cuenta. */
+async function findCharge(client: SupabaseClient<any, any, any>, account: number, kind: AccountKind, t: ChargeKeyFields) {
+  let q = client.from(txTable(kind)).select('id').eq('account_id', account).eq('date', t.date).eq('amount', t.amount);
   q = t.balance == null ? q.is('balance', null) : q.eq('balance', t.balance);
+  if (kind === 'tarjeta') {
+    q = q.eq('movement', t.movement);
+    q = t.details == null ? q.is('details', null) : q.eq('details', t.details);
+  }
   return (check(await q.limit(1), 500) ?? [])[0] as { id: number } | undefined;
 }
 
@@ -55,13 +71,13 @@ transactionsRouter.post('/', async (req, res) => {
   const body = normalizeCharge({ ...input, amount: toStoredAmount(input.amount, accountKind(req)) });
   const client = sb(req);
   const account = accountId(req);
-  if (await findCharge(client, account, body)) throw new HttpError(409, DUPLICATE_MESSAGE);
+  if (await findCharge(client, account, accountKind(req), body)) throw new HttpError(409, duplicateMessage(accountKind(req)));
   const insert = await client
-    .from('transactions')
+    .from(txTable(accountKind(req)))
     .insert({ ...body, account_id: account, source: 'manual' })
     .select(TX_COLUMNS)
     .single();
-  if (isUniqueViolation(insert.error)) throw new HttpError(409, DUPLICATE_MESSAGE);
+  if (isUniqueViolation(insert.error)) throw new HttpError(409, duplicateMessage(accountKind(req)));
   const created = check(insert) as any;
   const [categorized] = categorize([rowToTransaction(created)], await loadCategories(client));
   res.status(201).json(categorized);
@@ -71,13 +87,13 @@ transactionsRouter.patch('/:id', async (req, res) => {
   const body = transactionInput.partial().parse(req.body);
   if (body.amount != null) body.amount = toStoredAmount(body.amount, accountKind(req));
   const result = await sb(req)
-    .from('transactions')
+    .from(txTable(accountKind(req)))
     .update(body)
     .eq('id', id.parse(req.params.id))
     .eq('account_id', accountId(req))
     .select(TX_COLUMNS)
     .maybeSingle();
-  if (isUniqueViolation(result.error)) throw new HttpError(409, DUPLICATE_MESSAGE);
+  if (isUniqueViolation(result.error)) throw new HttpError(409, duplicateMessage(accountKind(req)));
   const updated = check(result) as any;
   if (!updated) throw new HttpError(404, 'Cargo no encontrado');
   res.json(rowToTransaction(updated));
@@ -96,7 +112,7 @@ transactionsRouter.put('/:id/category', async (req, res) => {
   }
   const updated = check(
     await client
-      .from('transactions')
+      .from(txTable(accountKind(req)))
       .update({ category_override_id: category_id })
       .eq('id', id.parse(req.params.id))
       .eq('account_id', accountId(req))
@@ -109,7 +125,7 @@ transactionsRouter.put('/:id/category', async (req, res) => {
 });
 
 transactionsRouter.delete('/:id', async (req, res) => {
-  check(await sb(req).from('transactions').delete().eq('id', id.parse(req.params.id)).eq('account_id', accountId(req)));
+  check(await sb(req).from(txTable(accountKind(req))).delete().eq('id', id.parse(req.params.id)).eq('account_id', accountId(req)));
   res.status(204).end();
 });
 
@@ -119,19 +135,20 @@ type Charge = ChargeKeyFields;
  * Inserta los cargos por lotes. Si un lote choca con la restricción única (p. ej. dos subidas
  * a la vez), se reintenta fila a fila y las que ya existen se cuentan como existentes.
  */
-async function insertCharges(client: SupabaseClient<any, any, any>, account: number, rows: Charge[]) {
+async function insertCharges(client: SupabaseClient<any, any, any>, account: number, kind: AccountKind, rows: Charge[]) {
+  const table = txTable(kind);
   let inserted = 0;
   let conflicts = 0;
   for (let i = 0; i < rows.length; i += 500) {
     const chunk = rows.slice(i, i + 500).map((r) => ({ ...r, account_id: account, source: 'excel' }));
-    const { error } = await client.from('transactions').insert(chunk);
+    const { error } = await client.from(table).insert(chunk);
     if (!error) {
       inserted += chunk.length;
       continue;
     }
     if (!isUniqueViolation(error)) throw new HttpError(500, error.message);
     for (const row of chunk) {
-      const one = await client.from('transactions').insert(row);
+      const one = await client.from(table).insert(row);
       if (!one.error) inserted++;
       else if (isUniqueViolation(one.error)) conflicts++;
       else throw new HttpError(500, one.error.message);
@@ -142,7 +159,7 @@ async function insertCharges(client: SupabaseClient<any, any, any>, account: num
 
 /**
  * Sube un Excel con cargos (formato "Total gastos": Fecha | Movimiento | Mas datos | Importe | Saldo).
- * Un cargo es único por (fecha, importe, saldo) en su cuenta: los que ya están en la base de
+ * Los cargos que ya existen (misma clave única, que depende del tipo de cuenta; ver dedupe.ts) en la base de
  * datos o se repiten dentro del fichero se omiten, así que subir el mismo fichero dos veces no duplica nada.
  * Con ?dry_run=1 solo devuelve lo que se importaría.
  */
@@ -161,13 +178,13 @@ transactionsRouter.post('/upload', upload.single('file'), async (req, res) => {
   if (parsed.rows.length) {
     const dates = parsed.rows.map((r) => r.date).sort();
     // Se compara con lo guardado tal cual: el Excel trae el mismo signo que la base de datos.
-    stored = await loadTransactions(client, { from: dates[0], to: dates[dates.length - 1], accountId: accountId(req), raw: true });
+    stored = await loadTransactions(client, { from: dates[0], to: dates[dates.length - 1], accountId: accountId(req), kind: accountKind(req), raw: true });
   }
-  const split = splitNewCharges(parsed.rows, stored);
+  const split = splitNewCharges(parsed.rows, stored, accountKind(req));
 
   let inserted = 0;
   let conflicts = 0;
-  if (!dryRun) ({ inserted, conflicts } = await insertCharges(client, accountId(req), split.toInsert));
+  if (!dryRun) ({ inserted, conflicts } = await insertCharges(client, accountId(req), accountKind(req), split.toInsert));
 
   const existing = split.existing.length + conflicts;
   res.json({

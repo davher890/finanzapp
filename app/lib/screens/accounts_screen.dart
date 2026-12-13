@@ -168,6 +168,7 @@ class _AccountDialog extends StatefulWidget {
 class _AccountDialogState extends State<_AccountDialog> {
   late final _name = TextEditingController(text: widget.account?['name'] as String? ?? '');
   late String _kind = widget.account?['kind'] as String? ?? 'cuenta';
+  bool get _kindLocked => ((widget.account?['transactions'] as int?) ?? 0) > 0;
 
   @override
   void dispose() {
@@ -194,8 +195,17 @@ class _AccountDialogState extends State<_AccountDialog> {
               ButtonSegment(value: 'tarjeta', icon: Icon(Icons.credit_card), label: Text('Tarjeta')),
             ],
             selected: {_kind},
-            onSelectionChanged: (v) => setState(() => _kind = v.first),
+            // Cuentas y tarjetas guardan los cargos en tablas distintas: con cargos no se puede cambiar el tipo.
+            onSelectionChanged: _kindLocked ? null : (v) => setState(() => _kind = v.first),
           ),
+          if (_kindLocked)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                'Tiene cargos: no se puede cambiar el tipo.',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+              ),
+            ),
           const SizedBox(height: 16),
           TextField(
             controller: _name,

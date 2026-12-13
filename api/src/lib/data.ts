@@ -10,6 +10,13 @@ export const TX_COLUMNS = 'id, date, movement, details, amount, balance, source,
 export type AccountKind = 'cuenta' | 'tarjeta';
 
 /**
+ * Tabla de los cargos de una cuenta de ese tipo (sql/007): las tarjetas tienen la suya, con otra clave única.
+ * Ambas tienen las mismas columnas.
+ */
+export const txTable = (kind: AccountKind) => (kind === 'tarjeta' ? 'card_transactions' : 'transactions');
+const TX_TABLES = ['transactions', 'card_transactions'] as const;
+
+/**
  * Signo con el que se guardan los importes respecto al signo real (− gasto, + ingreso).
  * Se guarda lo que trae el banco: en los extractos de tarjeta los cargos son positivos y las
  * devoluciones negativas, así que en una tarjeta el importe real es el guardado cambiado de signo.
@@ -64,19 +71,28 @@ export interface TxFilter {
   from?: string;
   to?: string;
   accountId?: number;
+  /** Tipo de la cuenta: solo se lee su tabla. Sin él, se leen las dos. */
+  kind?: AccountKind;
   /** Importes tal como están guardados (sin pasar a signo real). */
   raw?: boolean;
 }
 
 export async function loadTransactions(sb: Sb, range: TxFilter = {}): Promise<Transaction[]> {
-  const rows = await fetchAll<TxRow>((from, to) => {
-    let q = sb.from('transactions').select(TX_COLUMNS);
-    if (range.from) q = q.gte('date', range.from);
-    if (range.to) q = q.lte('date', range.to);
-    if (range.accountId != null) q = q.eq('account_id', range.accountId);
-    return q.order('date').order('id').range(from, to);
-  });
-  return rows.map((r) => rowToTransaction(r, { raw: range.raw }));
+  const tables = range.kind ? [txTable(range.kind)] : TX_TABLES;
+  const perTable = await Promise.all(
+    tables.map((table) =>
+      fetchAll<TxRow>((from, to) => {
+        let q = sb.from(table).select(TX_COLUMNS);
+        if (range.from) q = q.gte('date', range.from);
+        if (range.to) q = q.lte('date', range.to);
+        if (range.accountId != null) q = q.eq('account_id', range.accountId);
+        return q.order('date').order('id').range(from, to);
+      }),
+    ),
+  );
+  const rows = perTable.flat().map((r) => rowToTransaction(r, { raw: range.raw }));
+  if (perTable.length > 1) rows.sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
+  return rows;
 }
 
 export async function loadCategorized(sb: Sb, range: TxFilter = {}) {
