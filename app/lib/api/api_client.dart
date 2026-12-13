@@ -4,8 +4,16 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// URL de la API. Se define al compilar: --dart-define=API_URL=https://mi-api.vercel.app
-const String apiUrl = String.fromEnvironment('API_URL', defaultValue: 'http://localhost:3000');
+/// URL de la API. Se puede fijar al compilar: `--dart-define=API_URL=https://finanzapp.<cuenta>.workers.dev/api`
+const String _definedApiUrl = String.fromEnvironment('API_URL');
+
+/// Sin API_URL: en la web, la API del mismo dominio (el Worker sirve la web y la API en /api);
+/// en el móvil y el escritorio, la API local de desarrollo.
+final String apiUrl = _definedApiUrl.isNotEmpty
+    ? _definedApiUrl
+    : kIsWeb
+        ? '${Uri.base.origin}/api'
+        : 'http://localhost:3000';
 
 class ApiException implements Exception {
   ApiException(this.message, [this.status]);

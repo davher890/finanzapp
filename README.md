@@ -48,8 +48,8 @@ Al importar la pestaña Metadata, NOMINA se crea como *ingreso*, BIZUM y TRANSFE
 2. En **Project Settings → API → Exposed schemas** (Data API) añade `finanzapp`.
 3. En **Authentication → Providers** deja activo *Email*. Si "Confirm email" está activado, tras registrarse hay que confirmar el correo antes de entrar.
 4. En **Authentication → URL Configuration** (necesario para "¿Has olvidado tu contraseña?"):
-   - **Site URL**: `https://finanzapp-app.vercel.app`
-   - **Redirect URLs**: `https://finanzapp-app.vercel.app/**` y, para probar en local, `http://localhost:8765/**`
+   - **Site URL**: `https://finanzapp.<tu-subdominio>.workers.dev` (la URL del Worker, o tu dominio si le pones uno)
+   - **Redirect URLs**: `https://finanzapp.<tu-subdominio>.workers.dev/**` y, para probar en local, `http://localhost:8787/**`
 
    El enlace del email de recuperación vuelve a la app web con los tokens en la URL (`#access_token=…&type=recovery`); la app los lee, los borra de la barra de direcciones y muestra la pantalla de nueva contraseña. Si la URL de vuelta no está en la lista, Supabase manda al Site URL.
    Con el servidor de correo por defecto de Supabase solo se envían unos pocos emails por hora; para uso real conviene configurar un SMTP propio en **Authentication → Emails**.
@@ -118,7 +118,7 @@ flutter run -d chrome --dart-define=API_URL=http://localhost:3000
 # o: flutter run -d macos --dart-define=API_URL=http://localhost:3000
 ```
 
-En el emulador de Android usa `API_URL=http://10.0.2.2:3000`.
+En el emulador de Android usa `API_URL=http://10.0.2.2:3000`. Sin `API_URL`, la web llama a `/api` en su propio dominio (como en el Worker) y el móvil a `http://localhost:3000`.
 
 Pantallas: login/registro (con "¿Has olvidado tu contraseña?"), nueva contraseña (al abrir el enlace del email), perfil (datos de la cuenta y cambio de contraseña), cuentas y tarjetas (con el selector arriba a la derecha), inicio (qué es FinanzApp), añadir cargos (manual o Excel), categorías (crear, conceptos, importar Metadata, asignar los "sin categoría"), meses (resumen tipo Agregado) y búsqueda por expresión regular.
 
@@ -130,7 +130,7 @@ Requisitos: Android SDK (`flutter doctor`) y el móvil con **Opciones de desarro
 cd app
 
 # 1. Generar el APK apuntando a la API publicada
-flutter build apk --release --dart-define=API_URL=https://finanzapp-gold.vercel.app
+flutter build apk --release --dart-define=API_URL=https://finanzapp.<tu-subdominio>.workers.dev/api
 
 # 2. Comprobar que el móvil aparece
 flutter devices
@@ -143,21 +143,36 @@ El APK queda en `app/build/app/outputs/flutter-apk/app-release.apk`. También se
 
 Notas:
 - `API_URL` se fija al compilar: si cambia la URL de la API, vuelve a generar el APK.
-- Usa la URL corta de producción de la API (`finanzapp-gold.vercel.app`); las URL `…-davher890s-projects.vercel.app` están protegidas por Vercel y la app no puede llamarlas.
+- La API del Worker está bajo `/api`: no olvides ese sufijo en `API_URL`.
 - El APK de release se firma con la clave de depuración (configuración por defecto de Flutter), válido para instalarlo en tus dispositivos pero no para publicarlo en Google Play.
 - El identificador de la app en Android es `com.davher890.finanzapp` (en `android/app/build.gradle.kts`). Android trata como la misma app cualquier APK con ese identificador: al instalar se actualiza la anterior, no se toca ninguna otra app.
 - Si una versión anterior de FinanzApp se firmó con otra clave y la instalación falla, desinstala solo FinanzApp: `adb uninstall com.davher890.finanzapp`.
 
-## 4. Despliegue en Vercel
+## 4. Despliegue en Cloudflare Workers
 
-Dos proyectos de Vercel apuntando al mismo repositorio:
+Todo va en **un solo Worker** ([`api/wrangler.jsonc`](api/wrangler.jsonc)):
 
-**API** — Root Directory: `api`
-- Vercel detecta Express (`src/index.ts` exporta la app).
-- Variables: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `CORS_ORIGIN=https://<dominio-del-front>.vercel.app` y `APP_URL=https://finanzapp-app.vercel.app` (adónde lleva el enlace de recuperación cuando se pide desde el móvil).
+- `/api/*` → la API Express ([`api/src/worker.ts`](api/src/worker.ts)), que funciona en Workers gracias a `nodejs_compat`.
+- Cualquier otra ruta → la web de Flutter (`app/build/web`) como ficheros estáticos, con `index.html` para las rutas de la app.
 
-**Front** — Root Directory: `app`
-- [`app/vercel.json`](app/vercel.json) descarga Flutter estable, compila la web y publica `build/web`.
-- Variable: `API_URL=https://<dominio-de-la-api>.vercel.app` (se inyecta al compilar, así que tras cambiarla hay que volver a desplegar).
+Al estar en el mismo dominio, la web no necesita `API_URL` ni CORS.
 
-Límite a tener en cuenta: Vercel acepta cuerpos de hasta 4,5 MB, así que los Excel subidos deben ser menores (la API limita a 4 MB).
+Primera vez (desde `api/`):
+
+```bash
+npx wrangler login
+npx wrangler secret put SUPABASE_URL
+npx wrangler secret put SUPABASE_ANON_KEY
+npm run deploy          # compila la web de Flutter (scripts/build-web.sh) y despliega el Worker
+```
+
+Opcional, como variable del Worker en el panel de Cloudflare: `APP_URL` (adónde lleva el enlace de recuperación de contraseña pedido desde el móvil; sin ella, Supabase usa la Site URL).
+
+Para desplegar en cada push, en **Workers & Pages → finanzapp → Settings → Builds** conecta el repositorio con:
+- Root directory: `api`
+- Build command: `npm run build:web` (si la imagen de build no tiene Flutter, el script descarga el estable)
+- Deploy command: `npx wrangler deploy`
+
+Probar el Worker en local (web + API en http://localhost:8787): crea `api/.dev.vars` con `SUPABASE_URL` y `SUPABASE_ANON_KEY`, compila la web (`npm run build:web`) y ejecuta `npm run worker:dev`.
+
+La API limita los Excel subidos a 4 MB.

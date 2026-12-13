@@ -1,0 +1,19 @@
+// FinanzApp en un único Worker de Cloudflare:
+//   /api/*  → la API Express (src/worker.ts)
+//   resto   → la web de Flutter (app/build/web), con index.html para cualquier ruta de la app.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "finanzapp",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "../app/build/web",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "observability": { "enabled": true }
+  // Secretos (no van aquí): npx wrangler secret put SUPABASE_URL y SUPABASE_ANON_KEY.
+  // Opcional, como variable del Worker: APP_URL, adónde lleva el enlace de recuperación de contraseña
+  // pedido desde el móvil (sin ella, Supabase usa la "Site URL" del proyecto).
+}

@@ -47,6 +47,5 @@ app.*.map.json
 # Widget Preview related
 .widget_preview/
 
-# Vercel (SDK de Flutter descargado durante el build)
-/flutter/
-.vercel
+# SDK de Flutter descargado durante el build (api/scripts/build-web.sh)
+/.flutter-sdk/
